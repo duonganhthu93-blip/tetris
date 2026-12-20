@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tetris - Combo & Scoring</title>
+    <style>
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #12141a;
+            color: #ebf0fa;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+
+        .game-wrapper {
+            display: flex;
+            gap: 24px;
+            align-items: flex-start;
+            padding: 24px;
+            background: #181b24;
+            border: 1px solid #2b3142;
+            border-radius: 10px;
+        }
+
+        canvas {
+            background: #191c24;
+            border: 1px solid #2e3446;
+            display: block;
+        }
+
+        .hud {
+            min-width: 220px;
+            line-height: 1.55;
+            font-size: 14px;
+        }
+
+        .hud h2 {
+            margin: 0 0 12px;
+            font-size: 20px;
+        }
+
+        .stat {
+            font-size: 16px;
+            font-weight: 600;
+            margin-bottom: 6px;
+        }
+
+        .combo-badge {
+            margin-top: 10px;
+            padding: 6px 10px;
+            border-radius: 6px;
+            background: #242a3a;
+            border: 1px solid #39435c;
+            font-weight: 700;
+            color: #ffd166;
+            min-height: 22px;
+        }
+
+        .clear-banner {
+            margin-top: 10px;
+            padding: 8px 10px;
+            border-radius: 6px;
+            background: #222938;
+            border-left: 4px solid #3c78eb;
+            font-weight: 700;
+            font-size: 15px;
+            color: #7cc4ff;
+            min-height: 22px;
+        }
+
+        .clear-banner.tetris-hit {
+            border-left-color: #00e5a8;
+            color: #5cf2c7;
+        }
+
+        .controls {
+            margin-top: 16px;
+            color: #b7c0d4;
+            font-size: 13px;
+        }
+
+        .game-over {
+            margin-top: 16px;
+            color: #ff5f5f;
+            font-weight: 700;
+        }
+
+        button {
+            margin-top: 10px;
+            padding: 8px 14px;
+            background: #3c78eb;
+            color: #fff;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+        }
+
+        button:hover {
+            background: #2f65cb;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-wrapper">
+        <canvas id="tetrisCanvas" width="300" height="600"></canvas>
+        <div class="hud">
+            <h2>TETRIS</h2>
+            <div class="stat">Score: <span id="score">0</span></div>
+            <div class="stat">Lines: <span id="lines">0</span></div>
+            <div class="stat">Level: <span id="level">1</span></div>
+
+            <div id="comboBox" class="combo-badge">COMBO: 0</div>
+            <div id="clearBanner" class="clear-banner">Sẵn sàng xếp combo!</div>
+
+            <div class="controls">
+                <strong>Controls:</strong><br />
+                Left / Right : Move<br />
+                Up / W : Rotate<br />
+                Down : Soft Drop (+1/ô)<br />
+                Space : Hard Drop (+2/ô)<br />
+                R : Restart
+            </div>
+
+            <div id="gameOverBox" class="game-over" style="display:none;">
+                GAME OVER!
+                <div><button type="button" onclick="resetGame()">Play Again (R)</button></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const BOARD_W = 10;
+        const BOARD_H = 20;
+        const CELL_SIZE = 30;
+        const BASE_DROP_MS = 650;
+        const MIN_DROP_MS = 100;
+
+        const TETROMINOES = [
+            // I
+            [
+                [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]],
+                [[0,0,1,0],[0,0,1,0],[0,0,1,0],[0,0,1,0]],
+                [[0,0,0,0],[0,0,0,0],[1,1,1,1],[0,0,0,0]],
+                [[0,1,0,0],[0,1,0,0],[0,1,0,0],[0,1,0,0]]
+            ],
+            // O
+            [
+                [[0,1,1,0],[0,1,1,0],[0,0,0,0],[0,0,0,0]],
+                [[0,1,1,0],[0,1,1,0],[0,0,0,0],[0,0,0,0]],
+                [[0,1,1,0],[0,1,1,0],[0,0,0,0],[0,0,0,0]],
+                [[0,1,1,0],[0,1,1,0],[0,0,0,0],[0,0,0,0]]
+            ],
+            // T
+            [
+                [[0,1,0,0],[1,1,1,0],[0,0,0,0],[0,0,0,0]],
+                [[0,1,0,0],[0,1,1,0],[0,1,0,0],[0,0,0,0]],
+                [[0,0,0,0],[1,1,1,0],[0,1,0,0],[0,0,0,0]],
+                [[0,1,0,0],[1,1,0,0],[0,1,0,0],[0,0,0,0]]
+            ],
+            // S
+            [
+                [[0,1,1,0],[1,1,0,0],[0,0,0,0],[0,0,0,0]],
+                [[0,1,0,0],[0,1,1,0],[0,0,1,0],[0,0,0,0]],
+                [[0,0,0,0],[0,1,1,0],[1,1,0,0],[0,0,0,0]],
+                [[1,0,0,0],[1,1,0,0],[0,1,0,0],[0,0,0,0]]
+            ],
+            // Z
+            [
+                [[1,1,0,0],[0,1,1,0],[0,0,0,0],[0,0,0,0]],
+                [[0,0,1,0],[0,1,1,0],[0,1,0,0],[0,0,0,0]],
+                [[0,0,0,0],[1,1,0,0],[0,1,1,0],[0,0,0,0]],
+                [[0,1,0,0],[1,1,0,0],[1,0,0,0],[0,0,0,0]]
+            ],
+            // J
+            [
+                [[1,0,0,0],[1,1,1,0],[0,0,0,0],[0,0,0,0]],
+                [[0,1,1,0],[0,1,0,0],[0,1,0,0],[0,0,0,0]],
+                [[0,0,0,0],[1,1,1,0],[0,0,1,0],[0,0,0,0]],
+                [[0,1,0,0],[0,1,0,0],[1,1,0,0],[0,0,0,0]]
+            ],
+            // L
+            [
+                [[0,0,1,0],[1,1,1,0],[0,0,0,0],[0,0,0,0]],
+                [[0,1,0,0],[0,1,0,0],[0,1,1,0],[0,0,0,0]],
+                [[0,0,0,0],[1,1,1,0],[1,0,0,0],[0,0,0,0]],
+                [[1,1,0,0],[0,1,0,0],[0,1,0,0],[0,0,0,0]]
+            ]
+        ];
+
+        const PIECE_COLORS = [
+            "#191c24", // 0: empty
+            "#00d2d2", // 1: I
+            "#ebc800", // 2: O
+            "#a546dc", // 3: T
+            "#32cd5a", // 4: S
+            "#e6414b", // 5: Z
+            "#3c78eb", // 6: J
+            "#f08c28"  // 7: L
+        ];
+
+        const CLEAR_LABELS = {
+            1: "SINGLE!",
+            2: "DOUBLE!",
+            3: "TRIPLE!",
+            4: "TETRIS!"
+        };
+
+        const BASE_LINE_POINTS = {
+            1: 100,
+            2: 300,
+            3: 500,
+            4: 800
+        };
+
+        const canvas = document.getElementById("tetrisCanvas");
+        const ctx = canvas.getContext("2d");
+        const scoreEl = document.getElementById("score");
+        const linesEl = document.getElementById("lines");
+        const levelEl = document.getElementById("level");
+        const comboBoxEl = document.getElementById("comboBox");
+        const clearBannerEl = document.getElementById("clearBanner");
+        const gameOverBox = document.getElementById("gameOverBox");
+
+        let board = [];
+        let curType = 0;
+        let curRot = 0;
+        let curX = 3;
+        let curY = -1;
+        let score = 0;
+        let linesCleared = 0;
+        let level = 1;
+        let comboCount = -1; // -1: chưa có chuỗi, 0: xóa lần đầu, >=1: đang nối combo
+        let gameOver = false;
+        let lastDropTime = 0;
+        let bannerTimeout = null;
+
+        function createEmptyBoard() {
+            return Array.from({ length: BOARD_H }, () => Array(BOARD_W).fill(0));
+        }
+
+        function getDropInterval() {
+            return Math.max(MIN_DROP_MS, BASE_DROP_MS - (level - 1) * 55);
+        }
+
+        function checkCollision(type, rot, nx, ny) {
+            const shape = TETROMINOES[type][rot];
+            for (let r = 0; r < 4; r++) {
+                for (let c = 0; c < 4; c++) {
+                    if (shape[r][c]) {
+                        const bx = nx + c;
+                        const by = ny + r;
+                        if (bx < 0 || bx >= BOARD_W || by >= BOARD_H) return true;
+                        if (by >= 0 && board[by][bx] !== 0) return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        function spawnPiece() {
+            curType = Math.floor(Math.random() * 7);
+            curRot = 0;
+            curX = Math.floor(BOARD_W / 2) - 2;
+            curY = -1;
+            if (checkCollision(curType, curRot, curX, curY)) {
+                gameOver = true;
+                gameOverBox.style.display = "block";
+            }
+        }
+
+        function showClearBanner(text, pointsAdded, isTetris) {
+            clearBannerEl.textContent = `${text} (+${pointsAdded})`;
+            clearBannerEl.classList.toggle("tetris-hit", Boolean(isTetris));
+            if (bannerTimeout) clearTimeout(bannerTimeout);
+            bannerTimeout = setTimeout(() => {
+                clearBannerEl.classList.remove("tetris-hit");
+            }, 1400);
+        }
+
+        function updateHud() {
+            scoreEl.textContent = score;
+            linesEl.textContent = linesCleared;
+            levelEl.textContent = level;
+            const activeCombo = Math.max(0, comboCount);
+            comboBoxEl.textContent = activeCombo > 0 ? `COMBO x${activeCombo}` : "COMBO: 0";
+        }
+
+        function resetGame() {
+            board = createEmptyBoard();
+            score = 0;
+            linesCleared = 0;
+            level = 1;
+            comboCount = -1;
+            gameOver = false;
+            lastDropTime = 0;
+            clearBannerEl.textContent = "Sẵn sàng xếp combo!";
+            clearBannerEl.classList.remove("tetris-hit");
+            gameOverBox.style.display = "none";
+            updateHud();
+            spawnPiece();
+            draw();
+        }
+
+        function lockPiece() {
+            const shape = TETROMINOES[curType][curRot];
+            for (let r = 0; r < 4; r++) {
+                for (let c = 0; c < 4; c++) {
+                    if (shape[r][c]) {
+                        const bx = curX + c;
+                        const by = curY + r;
+                        if (by >= 0 && by < BOARD_H && bx >= 0 && bx < BOARD_W) {
+                            board[by][bx] = curType + 1;
+                        }
+                    }
+                }
+            }
+
+            let cleared = 0;
+            for (let r = BOARD_H - 1; r >= 0; r--) {
+                if (board[r].every(cell => cell !== 0)) {
+                    board.splice(r, 1);
+                    board.unshift(Array(BOARD_W).fill(0));
+                    cleared++;
+                    r++;
+                }
+            }
+
+            if (cleared > 0) {
+                comboCount = comboCount < 0 ? 0 : comboCount + 1;
+                linesCleared += cleared;
+                level = Math.floor(linesCleared / 10) + 1;
+
+                const basePts = (BASE_LINE_POINTS[cleared] || 100) * level;
+                const comboBonus = comboCount > 0 ? 50 * comboCount * level : 0;
+                const totalAdded = basePts + comboBonus;
+                score += totalAdded;
+
+                const label = CLEAR_LABELS[cleared] || `${cleared} LINES!`;
+                const suffix = comboCount > 0 ? ` · ${comboCount} COMBO` : "";
+                showClearBanner(`${label}${suffix}`, totalAdded, cleared === 4);
+            } else {
+                comboCount = -1;
+            }
+
+            updateHud();
+            spawnPiece();
+        }
+
+        function stepDown(isSoftDrop = false) {
+            if (gameOver) return false;
+            if (!checkCollision(curType, curRot, curX, curY + 1)) {
+                curY++;
+                if (isSoftDrop) {
+                    score += 1;
+                    updateHud();
+                }
+                return true;
+            } else {
+                lockPiece();
+                return false;
+            }
+        }
+
+        function hardDrop() {
+            let droppedCells = 0;
+            while (!checkCollision(curType, curRot, curX, curY + 1)) {
+                curY++;
+                droppedCells++;
+            }
+            if (droppedCells > 0) {
+                score += droppedCells * 2;
+                updateHud();
+            }
+            lockPiece();
+        }
+
+        function drawCell(bx, by, colorIdx) {
+            const x = bx * CELL_SIZE;
+            const y = by * CELL_SIZE;
+            ctx.fillStyle = PIECE_COLORS[colorIdx];
+            ctx.fillRect(x + 1, y + 1, CELL_SIZE - 2, CELL_SIZE - 2);
+            ctx.strokeStyle = "#2d323e";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x + 0.5, y + 0.5, CELL_SIZE - 1, CELL_SIZE - 1);
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            for (let r = 0; r < BOARD_H; r++) {
+                for (let c = 0; c < BOARD_W; c++) {
+                    drawCell(c, r, board[r][c]);
+                }
+            }
+
+            if (!gameOver) {
+                const shape = TETROMINOES[curType][curRot];
+                for (let r = 0; r < 4; r++) {
+                    for (let c = 0; c < 4; c++) {
+                        if (shape[r][c]) {
+                            const bx = curX + c;
+                            const by = curY + r;
+                            if (by >= 0 && by < BOARD_H && bx >= 0 && bx < BOARD_W) {
+                                drawCell(bx, by, curType + 1);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        function gameLoop(timestamp) {
+            if (!lastDropTime) lastDropTime = timestamp;
+            if (timestamp - lastDropTime >= getDropInterval()) {
+                stepDown(false);
+                lastDropTime = timestamp;
+            }
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        document.addEventListener("keydown", (e) => {
+            if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " "].includes(e.key)) {
+                e.preventDefault();
+            }
+
+            if (e.key === "r" || e.key === "R") {
+                resetGame();
+                return;
+            }
+            if (gameOver) return;
+
+            if (e.key === "ArrowLeft") {
+                if (!checkCollision(curType, curRot, curX - 1, curY)) {
+                    curX--;
+                    draw();
+                }
+            } else if (e.key === "ArrowRight") {
+                if (!checkCollision(curType, curRot, curX + 1, curY)) {
+                    curX++;
+                    draw();
+                }
+            } else if (e.key === "ArrowDown") {
+                stepDown(true);
+                draw();
+            } else if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
+                const nextRot = (curRot + 1) % 4;
+                if (!checkCollision(curType, nextRot, curX, curY)) {
+                    curRot = nextRot;
+                    draw();
+                }
+            } else if (e.key === " ") {
+                hardDrop();
+                draw();
+            }
+        });
+
+        resetGame();
+        requestAnimationFrame(gameLoop);
+    </script>
+</body>
+</html>
